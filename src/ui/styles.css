@@ -3765,3 +3765,67 @@ button {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
 }
+/* Search Card Reveal Overlay */
+.search-reveal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(6, 10, 18, 0.72);
+  backdrop-filter: blur(3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  animation: searchRevealFadeIn 0.18s ease-out;
+}
+.search-reveal-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+}
+.search-reveal-card {
+  width: min(210px, 32vw);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.75), 0 0 0 2px rgba(245, 158, 11, 0.85);
+  animation: searchRevealPop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.search-reveal-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.search-reveal-hint {
+  color: #e2e8f0;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+@keyframes searchRevealFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes searchRevealPop {
+  from { transform: scale(0.75) translateY(14px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* Aaahh!! Full-Screen Red Flash */
+body.aaahh-screen-flash::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.25) 20%, rgba(185, 28, 28, 0.88) 100%);
+  animation: aaahhRedFlash 0.9s ease-out forwards;
+}
+@keyframes aaahhRedFlash {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  35% { opacity: 0.55; }
+  55% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
