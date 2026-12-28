@@ -1,0 +1,20 @@
+{
+  "name": "zombicide-v4-html5",
+  "version": "0.1.0",
+  "description": "Zombicide V4 (Season 1 SPEC_LOCK_V4) — Headless ES6 Core Engine & Decoupled HTML5 Architecture",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node tests/m1a_core_loop.test.js && node tests/m1b_hook01.test.js && node tests/m1c_hook02.test.js && node tests/m1d_hook03.test.js && node tests/m1e_hook04.test.js && node tests/m1f_hook05_integration.test.js && node tests/m1f_patch_audit.test.js",
+    "test:m1a": "node tests/m1a_core_loop.test.js",
+    "test:m1b": "node tests/m1b_hook01.test.js",
+    "test:m1c": "node tests/m1c_hook02.test.js",
+    "test:m1d": "node tests/m1d_hook03.test.js",
+    "test:m1e": "node tests/m1e_hook04.test.js",
+    "test:m1f": "node tests/m1f_hook05_integration.test.js",
+    "test:m1f_patch": "node tests/m1f_patch_audit.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

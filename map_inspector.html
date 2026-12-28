@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Zombicide V4 — M2A Map, Zone &amp; LOS Inspector</title>
+  <style>
+    :root {
+      --bg: #121212;
+      --surface: #1b1b1e;
+      --surface-alt: #242429;
+      --border: #34343c;
+      --text: #ededed;
+      --muted: #a1a1aa;
+      --accent: #f97316;
+      --accent-soft: rgba(249, 115, 22, 0.18);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--accent);
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+    }
+    select#mission-select {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .layer-toggles {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .layer-toggles label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .layer-toggles input[type="checkbox"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .view-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.tool-btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.tool-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .zoom-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 44px;
+      text-align: center;
+    }
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+    #map-stage {
+      position: relative;
+      flex: 0 0 75%;
+      width: 75%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #1c1c21 0%, #101012 100%);
+      cursor: grab;
+      user-select: none;
+    }
+    #map-stage.dragging {
+      cursor: grabbing;
+    }
+    #board-world {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    #tiles-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+    }
+    .tile-img {
+      position: absolute;
+      display: block;
+      transform-origin: center center;
+      pointer-events: none;
+    }
+    #overlay-svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      overflow: visible;
+    }
+    .zone-hit {
+      cursor: pointer;
+    }
+    .door-hit {
+      cursor: pointer;
+    }
+    #telemetry-panel {
+      flex: 0 0 25%;
+      width: 25%;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 12px;
+      font-size: 12px;
+    }
+    .card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .card h2 {
+      margin: 0 0 8px 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .kv-label {
+      color: var(--muted);
+    }
+    .kv-value {
+      color: var(--text);
+      word-break: break-all;
+    }
+    .legend-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 8px;
+      font-size: 11px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+    .swatch.round {
+      border-radius: 50%;
+    }
+    table.edge-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    table.edge-table th,
+    table.edge-table td {
+      text-align: left;
+      padding: 4px 5px;
+      border-bottom: 1px solid var(--border);
+      word-break: break-word;
+    }
+    table.edge-table th:not(:first-child),
+    table.edge-table td:not(:first-child) {
+      white-space: nowrap;
+      word-break: normal;
+    }
+    table.edge-table th {
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .pill {
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #17171a;
+      cursor: pointer;
+    }
+    .pill.movable {
+      border-color: #06b6d4;
+      color: #67e8f9;
+    }
+    .pill.los {
+      border-color: #84cc16;
+      color: #bef264;
+    }
+    #inspector-error {
+      display: none;
+      background: #3a1212;
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      white-space: pre-wrap;
+    }
+    #inspector-error.visible {
+      display: block;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 11px;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-title">ZOMBICIDE V4 · MAP INSPECTOR</span>
+        <select id="mission-select" aria-label="Select Season 1 Mission"></select>
+      </div>
+
+      <div class="layer-toggles">
+        <label><input type="checkbox" id="toggle-tile-art" checked /> Tile Art</label>
+        <label><input type="checkbox" id="toggle-zone-boxes" checked /> Zone Boxes</label>
+        <label><input type="checkbox" id="toggle-merge-badges" checked /> Cross-Tile Merge Badges</label>
+        <label><input type="checkbox" id="toggle-edges" checked /> Edges (Open/Opening/Door)</label>
+        <label><input type="checkbox" id="toggle-markers" checked /> Manholes &amp; Spawns</label>
+      </div>
+
+      <div class="view-controls">
+        <button id="btn-zoom-out" class="tool-btn" type="button">Zoom -</button>
+        <span id="zoom-readout" class="zoom-badge">100%</span>
+        <button id="btn-zoom-in" class="tool-btn" type="button">Zoom +</button>
+        <button id="btn-reset-view" class="tool-btn" type="button">Reset View</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section id="map-stage" aria-label="Interactive Map Viewport">
+        <div id="board-world">
+          <div id="tiles-layer"></div>
+          <svg id="overlay-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </section>
+
+      <aside id="telemetry-panel" aria-label="Zone and Edge Telemetry">
+        <div id="inspector-error" role="alert"></div>
+
+        <div class="card">
+          <h2>Mission Telemetry</h2>
+          <div id="mission-summary" class="kv-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2>Legend</h2>
+          <div class="legend-grid">
+            <div class="legend-item"><span class="swatch" style="background:rgba(59,130,246,0.45);border-color:#3b82f6;"></span>Street Zone</div>
+            <div class="legend-item"><span class="swatch" style="background:rgba(249,115,22,0.45);border-color:#f97316;"></span>Building Room</div>
+            <div class="legend-item"><span class="swatch" style="background:#0284c7;border-color:#38bdf8;"></span>Merged Street</div>
+            <div class="legend-item"><span class="swatch" style="background:#22c55e;border-color:#86efac;"></span>Opening / Open Door</div>
+            <div class="legend-item"><span class="swatch" style="background:#dc2626;border-color:#fca5a5;"></span>Closed Door (Click)</div>
+            <div class="legend-item"><span class="swatch" style="background:#1e3a8a;border-color:#3b82f6;"></span>Color-Locked Door</div>
+            <div class="legend-item"><span class="swatch" style="background:rgba(250,204,21,0.55);border-color:#facc15;"></span>Selected Origin</div>
+            <div class="legend-item"><span class="swatch" style="background:rgba(6,182,212,0.3);border-color:#06b6d4;"></span>1-Step Movable</div>
+            <div class="legend-item"><span class="swatch" style="background:rgba(132,204,22,0.4);border-color:#84cc16;"></span>LOS Visible (d=N)</div>
+            <div class="legend-item"><span class="swatch round" style="background:#a855f7;"></span>Manhole / <span style="color:#ef4444;font-weight:700;">Spawn #</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Selected Zone</h2>
+          <div id="selected-zone-info">
+            <p class="hint">Click any zone on the map to inspect outgoing edges, 1-step movable neighbors, and cardinal LOS visibility. Click any door badge to toggle open/closed.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Outgoing Edges</h2>
+          <div id="outgoing-edges-container">
+            <p class="hint">No zone selected.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>1-Step Movable Zones</h2>
+          <div id="movable-zones-container" class="pill-list">
+            <p class="hint">No zone selected.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Cardinal LOS Visible Zones</h2>
+          <div id="los-zones-container" class="pill-list">
+            <p class="hint">No zone selected.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./src/ui/map_inspector.js"></script>
+</body>
+</html>

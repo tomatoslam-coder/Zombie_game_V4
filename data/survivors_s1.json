@@ -1,0 +1,198 @@
+{
+  "meta": {
+    "schema_version": "2.0",
+    "edition": "zombicide_classic_season_1_1e",
+    "source": "S1 core survivor ID cards (survivor side only, no Zombivor/2E) + SPEC_LOCK_V4 ADJ-19 custom survivor slots",
+    "official_survivors": 6,
+    "custom_slots": 4,
+    "total_survivors": 10
+  },
+  "defaults": {
+    "max_wounds": 2,
+    "max_slots": 5,
+    "hand_slots": 2,
+    "bag_slots": 3
+  },
+  "survivors": [
+    {
+      "id": "wanda",
+      "name": "Wanda",
+      "role": "Waitress",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["2_zones_per_move_action"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_to_dice_roll_melee", "slippery"],
+        "red": ["plus_1_die_combat", "plus_1_free_move_action", "plus_1_zone_per_move"]
+      }
+    },
+    {
+      "id": "amy",
+      "name": "Amy",
+      "role": "Goth",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["plus_1_free_move_action"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_free_combat_action", "plus_1_free_move_action"],
+        "red": ["plus_1_die_combat", "plus_1_to_dice_roll_combat", "medic"]
+      }
+    },
+    {
+      "id": "doug",
+      "name": "Doug",
+      "role": "Office Guy",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["matching_set"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_die_ranged", "plus_1_free_combat_action"],
+        "red": ["plus_1_to_dice_roll_combat", "ambidextrous", "slippery"]
+      }
+    },
+    {
+      "id": "josh",
+      "name": "Josh",
+      "role": "Street Thug",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["slippery"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_die_melee", "1_reroll_per_turn"],
+        "red": ["plus_1_free_move_action", "plus_1_to_dice_roll_combat", "lucky"]
+      }
+    },
+    {
+      "id": "ned",
+      "name": "Ned",
+      "role": "Crazy Ned",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["plus_1_free_search_action"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_die_ranged", "plus_1_free_combat_action"],
+        "red": ["plus_1_die_combat", "plus_1_to_dice_roll_combat", "tough"]
+      }
+    },
+    {
+      "id": "phil",
+      "name": "Phil",
+      "role": "Cop",
+      "is_custom": false,
+      "custom_slot_id": null,
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": ["pistol"],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": ["starts_with_a_pistol"],
+        "yellow": ["plus_1_action"],
+        "orange": ["plus_1_free_search_action", "plus_1_to_dice_roll_ranged"],
+        "red": ["plus_1_die_ranged", "born_leader", "sniper"]
+      }
+    },
+    {
+      "id": "custom_survivor_01",
+      "name": "",
+      "role": "Custom",
+      "is_custom": true,
+      "custom_slot_id": "SLOT_01",
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": [],
+        "yellow": ["plus_1_action"],
+        "orange": ["", ""],
+        "red": ["", "", ""]
+      }
+    },
+    {
+      "id": "custom_survivor_02",
+      "name": "",
+      "role": "Custom",
+      "is_custom": true,
+      "custom_slot_id": "SLOT_02",
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": [],
+        "yellow": ["plus_1_action"],
+        "orange": ["", ""],
+        "red": ["", "", ""]
+      }
+    },
+    {
+      "id": "custom_survivor_03",
+      "name": "",
+      "role": "Custom",
+      "is_custom": true,
+      "custom_slot_id": "SLOT_03",
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": [],
+        "yellow": ["plus_1_action"],
+        "orange": ["", ""],
+        "red": ["", "", ""]
+      }
+    },
+    {
+      "id": "custom_survivor_04",
+      "name": "",
+      "role": "Custom",
+      "is_custom": true,
+      "custom_slot_id": "SLOT_04",
+      "portrait_asset": null,
+      "sprite_asset": null,
+      "starting_equipment": [],
+      "starting_equipment_override": [],
+      "bio_notes": "",
+      "skills": {
+        "blue": [],
+        "yellow": ["plus_1_action"],
+        "orange": ["", ""],
+        "red": ["", "", ""]
+      }
+    }
+  ]
+}

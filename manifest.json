@@ -1,0 +1,25 @@
+{
+  "name": "Zombicide Season 1 · Tactical V4",
+  "short_name": "Zombicide V4",
+  "description": "Classic Zombicide Season 1 2.5D Tactical Board Game Engine (Offline-Ready PWA)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b0e15",
+  "theme_color": "#0b0e15",
+  "icons": [
+    {
+      "src": "./assets/tokens/red_spawn.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/tokens/red_spawn.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

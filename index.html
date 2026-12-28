@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e15" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Zombicide Season 1 · Tactical V4</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./assets/tokens/red_spawn.png" type="image/png" />
+    <link rel="stylesheet" href="./src/ui/styles.css" />
+  </head>
+  <body>
+    <!-- Portrait Orientation Blocker (Landscape Lock) -->
+    <div id="portrait-lock-overlay" role="alert" aria-live="assertive">
+      <div class="portrait-lock-card">
+        <div class="portrait-lock-icon" aria-hidden="true">📱↻</div>
+        <h2>請將裝置橫置</h2>
+        <p>Please Rotate to Landscape</p>
+        <span class="portrait-lock-sub">Zombicide V4 戰術介面僅支援橫向模式</span>
+      </div>
+    </div>
+
+    <!-- Global Non-Blocking Error / PENDING_INPUT Toast Banner -->
+    <div id="global-banner" class="global-banner" role="alert" aria-live="polite" hidden>
+      <span id="global-banner-text"></span>
+      <button type="button" id="btn-banner-dismiss" class="banner-dismiss-btn" aria-label="Dismiss">✕</button>
+    </div>
+
+    <!-- SCREEN 1: TITLE / START SCREEN (Fix #1: Bold Enlarged Stage) -->
+    <main id="screen-title" class="app-screen is-active">
+      <div class="title-backdrop-grid" aria-hidden="true"></div>
+      <div class="title-backdrop-glow" aria-hidden="true"></div>
+      <section class="title-card">
+        <div class="title-kicker">CLASSIC SEASON 1 · SPEC LOCK V4</div>
+        <h1 class="title-logo">ZOMBICIDE</h1>
+        <p class="title-subtitle">2.5D 戰術桌遊引擎 · Headless Core + Interactive Tactical UI</p>
+        <div class="title-actions">
+          <button type="button" id="btn-new-game" class="btn-primary-lg">
+            <span class="btn-main-label">▶ 開始新遊戲 / New Game</span>
+            <span class="btn-sub-label">11 Official Season 1 Missions · 2–6 Survivors</span>
+          </button>
+          <button
+            type="button"
+            id="btn-load-game"
+            class="btn-secondary-lg"
+            disabled
+            title="尚無存檔 / No Save Found"
+          >
+            <span class="btn-main-label">💾 讀取進度 / Load Game</span>
+            <span id="btn-load-game-hint" class="btn-disabled-hint">尚無存檔 / No Save Found</span>
+          </button>
+        </div>
+        <div id="title-boot-status" class="title-boot-status">載入 Season 1 資料中 / Loading datasets...</div>
+      </section>
+    </main>
+
+    <!-- SCREEN 2: 3-STEP SETUP WIZARD -->
+    <section id="screen-wizard" class="app-screen" hidden>
+      <header class="wizard-topbar">
+        <div class="wizard-brand">
+          <span class="wizard-logo-mini">ZOMBICIDE S1</span>
+          <span class="wizard-title-sub">任務設定精靈 / Mission Setup</span>
+        </div>
+        <ol class="wizard-stepper" id="wizard-stepper">
+          <li data-step="1" class="is-current"><span class="step-num">1</span> 選擇任務</li>
+          <li data-step="2"><span class="step-num">2</span> 倖存者人數</li>
+          <li data-step="3"><span class="step-num">3</span> 選擇隊員</li>
+        </ol>
+        <button type="button" id="btn-wizard-cancel" class="btn-ghost-sm">返回主畫面 / Title</button>
+      </header>
+
+      <div id="wizard-body" class="wizard-body"></div>
+
+      <footer class="wizard-footer">
+        <button type="button" id="btn-wizard-back" class="btn-secondary-sm">◀ 上一步 / Back</button>
+        <div id="wizard-footer-hint" class="wizard-footer-hint"></div>
+        <div class="wizard-footer-right">
+          <button type="button" id="btn-wizard-random" class="btn-secondary-sm" hidden>🎲 隨機 / Random</button>
+          <button type="button" id="btn-wizard-next" class="btn-primary-sm">下一步 / Next ▶</button>
+          <button type="button" id="btn-wizard-start" class="btn-primary-sm" hidden>▶ 開始任務 / Start Mission</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- SCREEN 3: ACTIVE MATCH (LEFT 75-80% 2.5D MAP + RIGHT 20-25% SCROLLABLE SIDEBAR) -->
+    <section id="screen-match" class="app-screen match-layout" hidden>
+      <div id="left-stage" class="left-stage">
+        <!-- 2.5D Perspective Board Stage -->
+        <div id="board-viewport" class="board-viewport">
+          <div id="board-world" class="board-world">
+            <div id="tiles-layer" class="tiles-layer"></div>
+            <div id="board-overlay" class="board-overlay"></div>
+          </div>
+        </div>
+
+        <!-- Top-Left Compact Camera Toolbar -->
+        <div class="camera-toolbar" role="toolbar" aria-label="Camera Controls">
+          <button type="button" id="btn-cam-reset" class="cam-btn" title="Reset Camera">Reset</button>
+          <button type="button" id="btn-cam-zoom-out" class="cam-btn" title="Zoom Out">−</button>
+          <button type="button" id="btn-cam-zoom-in" class="cam-btn" title="Zoom In">+</button>
+          <button type="button" id="btn-cam-rot-l" class="cam-btn" title="Rotate Left 90°">Rotate L</button>
+          <button type="button" id="btn-cam-rot-r" class="cam-btn" title="Rotate Right 90°">Rotate R</button>
+          <button type="button" id="btn-cam-tilt" class="cam-btn is-active" title="Toggle 2.5D Oblique Tilt">2.5D Tilt</button>
+          <span id="cam-zoom-readout" class="cam-readout">100%</span>
+        </div>
+
+        <!-- Top-Right HUD Buttons -->
+        <div class="hud-top-right">
+          <button type="button" id="btn-toggle-log" class="hud-btn" aria-expanded="false">📜 記錄</button>
+          <button type="button" id="btn-toggle-system" class="hud-btn" aria-expanded="false">⚙ 系統</button>
+        </div>
+
+        <!-- Fast-Flash Floating Spawn Card Slot (Upper-Left, Non-Blocking) -->
+        <div id="spawn-flash-slot" class="spawn-flash-slot" hidden></div>
+
+        <!-- v1.3 Steel-Blue Half-Fan Radial Action Menu (Beside Active Survivor) -->
+        <div id="radial-menu" class="radial-menu" hidden></div>
+
+        <!-- Vehicle Seat & Action Popover -->
+        <div id="vehicle-popover" class="popover-card vehicle-popover" hidden></div>
+
+        <!-- Compact "More" Submenu (Noise / Objective / Car / Do Nothing) -->
+        <div id="more-submenu" class="popover-card more-submenu" hidden></div>
+
+        <!-- Floating Contextual Combat Bar (Bottom-Left of #left-stage, NOT a permanent dock) -->
+        <div id="combat-bar" class="combat-bar" hidden></div>
+
+        <!-- Multi-Room Building Spawn Room-Ordering Bar -->
+        <div id="building-order-bar" class="building-order-bar" hidden></div>
+
+        <!-- Center 2-Bounce Dice Stage Overlay -->
+        <div id="dice-stage" class="dice-stage" hidden></div>
+
+        <!-- Collapsible EventBus Action Log Drawer -->
+        <aside id="action-log-drawer" class="floating-drawer" hidden>
+          <div class="drawer-header">
+            <span>📜 行動記錄 / EventBus Log</span>
+            <button type="button" id="btn-close-log" class="drawer-close-btn" aria-label="Close Log">✕</button>
+          </div>
+          <ol id="action-log-list" class="action-log-list"></ol>
+        </aside>
+
+        <!-- System Menu Shell -->
+        <div id="system-menu-backdrop" class="system-menu-backdrop" hidden>
+          <div class="system-menu-modal" role="dialog" aria-modal="true" aria-labelledby="sys-menu-title">
+            <div class="drawer-header">
+              <span id="sys-menu-title">⚙ 系統選單 / System Menu</span>
+              <button type="button" id="btn-close-system" class="drawer-close-btn" aria-label="Close System Menu">✕</button>
+            </div>
+            <div class="system-menu-actions">
+              <button type="button" id="btn-sys-save-now" class="sys-action-btn">💾 立即存檔 / Save Now</button>
+              <button type="button" id="btn-sys-export-save" class="sys-action-btn">📤 匯出存檔 (.json)</button>
+              <button type="button" id="btn-sys-import-save" class="sys-action-btn">📥 匯入存檔 (.json)</button>
+              <input type="file" id="input-import-save" accept=".json,application/json" hidden />
+              <button type="button" id="btn-sys-speed" class="sys-action-btn">⏩ 動畫速度 / Speed: 1x</button>
+              <button type="button" id="btn-sys-restart" class="sys-action-btn">🔄 重新開始本任務 / Restart Mission</button>
+              <button type="button" id="btn-sys-title" class="sys-action-btn is-danger">🏠 返回主畫面 / Return to Title</button>
+            </div>
+            <div class="rules-quickref">
+              <h4>Season 1 快速規則參考 / Quick Reference</h4>
+              <ul>
+                <li><strong>回合順序</strong>：玩家階段（全體倖存者行動）→ 喪屍行動 → 奔跑者二次行動 → 喪屍生成 → 清除非永久噪音並換回合。</li>
+                <li><strong>移動拖曳</strong>：離開有喪屍的區域需額外花費 <code>+1 AP / 隻喪屍</code>；進入有喪屍區域立即強制停止（除非持有 <em>Slippery</em>）。</li>
+                <li><strong>噪音規則</strong>：單次行動最多產生 1 枚噪音；實體噪音池上限 18 枚；每位存活倖存者自帶 +1 噪音。</li>
+                <li><strong>載具規則 (ADJ-09)</strong>：車內僅允許下車、換座、開車、近戰/遠程攻擊與結束行動，不可搜索或交易。</li>
+                <li><strong>目標優先順序</strong>：遠程攻擊固定優先命中同區倖存者 → 行屍 → 胖屍/憎惡 → 奔跑者（狙擊槍或 <em>Sniper</em> 例外）。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right 20-25% Unified Vertical Scrollable Sidebar -->
+      <aside id="mission-sidebar" class="mission-sidebar">
+        <div id="sidebar-scroll-body" class="sidebar-scroll-body"></div>
+        <div id="sidebar-pinned-footer" class="sidebar-pinned-footer"></div>
+      </aside>
+    </section>
+
+    <!-- Shared Interactive Modal Layer (Reorganize/Trade, 0-AP Craft, Skill Target Picker, PENDING_INPUT Decisions) -->
+    <div id="modal-backdrop" class="modal-backdrop" hidden>
+      <div id="modal-container" class="modal-container"></div>
+    </div>
+
+    <!-- Mid-Game Survivor Death Grayscale Cut-In Overlay -->
+    <div id="death-cutin" class="death-cutin-overlay" role="status" aria-live="assertive" hidden></div>
+
+    <!-- Full-Screen Opaque Character ID & 4-Tier Skill Tree Subpage -->
+    <div id="char-id-overlay" class="char-id-overlay" role="dialog" aria-modal="true" hidden></div>
+
+    <!-- End-of-Game Overlay (MISSION COMPLETE / YOU DIE) -->
+    <div id="game-over-overlay" class="game-over-overlay" role="dialog" aria-modal="true" hidden></div>
+
+    <script type="module" src="./src/ui/app.js"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.warn('Service Worker registration failed:', err);
+          });
+        });
+      }
+    </script>
+  </body>
+</html>
