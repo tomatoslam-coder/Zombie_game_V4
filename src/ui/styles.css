@@ -3829,3 +3829,11 @@ body.aaahh-screen-flash::after {
   55% { opacity: 0.92; }
   100% { opacity: 0; }
 }
+
+/* 手機橫屏所有互動彈窗（合成/整理/分傷/升級）支援上下捲動 */
+.modal-container {
+  max-height: 88vh !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
