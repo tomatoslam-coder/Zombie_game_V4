@@ -3758,3 +3758,10 @@ button {
   .death-cutin-portrait-wrap { width: 112px; height: 140px; }
   .game-over-card { padding: 16px 20px; gap: 10px; }
 }
+/* 手機橫屏系統選單支援上下捲動 */
+.system-menu-modal {
+  max-height: 86vh !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
