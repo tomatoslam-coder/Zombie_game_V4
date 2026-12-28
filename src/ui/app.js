@@ -1856,19 +1856,27 @@ function executeSearchAction(carId = null) {
 
   const useFreeSearch = (active.free_actions?.search || 0) > 0;
   const res = runCoreIntent(() =>
-    engine.performAction(ENGINE_ACTIONS.SEARCH, { carId, useFreeSearch })
+engine.performAction(ENGINE_ACTIONS.SEARCH, { carId, useFreeSearch })
   );
   if (!res) return;
 
   if (res.free_reorganize_available) {
     uiState.freeReorganizeForSurvivorId = active.id;
   }
-  if (Array.isArray(res.drawn_cards)) {
-    uiState.lastSearchDrawnCards = res.drawn_cards.map((d) => d.card?.card_id).filter(Boolean);
+  const drawnIds = Array.isArray(res.drawn_cards)
+    ? res.drawn_cards.map((d) => d.card?.card_id).filter(Boolean)
+    : [];
+  if (drawnIds.length > 0) {
+    uiState.lastSearchDrawnCards = drawnIds;
   }
 
-  // Handle Aaahh!! informational interrupt cleanly via dramatic alert + acknowledgeInterrupt()
+  // Handle Aaahh!! informational interrupt cleanly via full-screen red flash + alert + acknowledgeInterrupt()
   if (res.aaahh_interrupt) {
+    document.body.classList.remove('aaahh-screen-flash');
+    void document.body.offsetWidth;
+    document.body.classList.add('aaahh-screen-flash');
+    setTimeout(() => document.body.classList.remove('aaahh-screen-flash'), 950);
+
     const freshSnap = engine.getSnapshot();
     vfxController.showSpawnFlashCard({
       isAaahh: true,
@@ -1887,8 +1895,41 @@ function executeSearchAction(carId = null) {
         }
       },
     });
-  }
+  } else if (drawnIds.length > 0) {
+    // Show drawn equipment card artwork in a centered reveal popup (tap anywhere to close)
+    const oldReveal = document.getElementById('search-reveal-backdrop');
+    if (oldReveal) oldReveal.remove();
 
+    const backdrop = document.createElement('div');
+    backdrop.id = 'search-reveal-backdrop';
+    backdrop.className = 'search-reveal-backdrop';
+
+    const row = document.createElement('div');
+    row.className = 'search-reveal-row';
+    drawnIds.forEach((cardId) => {
+      const cardBox = document.createElement('div');
+      cardBox.className = 'search-reveal-card';
+      const img = document.createElement('img');
+      img.alt = cardId;
+      img.src = `./assets/equipment/${cardId}.png`;
+      cardBox.appendChild(img);
+      row.appendChild(cardBox);
+    });
+
+    const hint = document.createElement('div');
+    hint.className = 'search-reveal-hint';
+    hint.textContent = '點擊任意處繼續 / Tap to continue';
+
+    backdrop.appendChild(row);
+    backdrop.appendChild(hint);
+
+    const dismiss = () => {
+      if (backdrop.parentNode) backdrop.remove();
+    };
+    backdrop.addEventListener('click', dismiss, { once: true });
+    document.body.appendChild(backdrop);
+    setTimeout(dismiss, 2800);
+  }
   renderActiveMatch();
 }
 
