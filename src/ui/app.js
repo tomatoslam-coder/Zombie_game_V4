@@ -1336,9 +1336,12 @@ function openRadialMenuForActive(anchorClientPos = null) {
     lblEl.textContent = w.label;
     g.appendChild(lblEl);
 
-    // Strict zero touch-bleed on BOTH enabled and disabled wedges
-    g.addEventListener('pointerdown', blockEventBleed);
-    g.addEventListener('touchstart', blockEventBleed, { passive: false });
+   // Strict zero touch-bleed on BOTH enabled and disabled wedges (mobile-safe)
+    const stopBleedOnly = (ev) => {
+      ev.stopPropagation();
+    };
+    g.addEventListener('pointerdown', stopBleedOnly);
+    g.addEventListener('touchstart', stopBleedOnly, { passive: true });
     g.addEventListener('click', (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
@@ -1350,13 +1353,16 @@ function openRadialMenuForActive(anchorClientPos = null) {
   });
 
   // Compact translucent close hub tucked at fan origin
+  const stopHubBleedOnly = (ev) => {
+    ev.stopPropagation();
+  };
   const closeHub = svgEl('g', { class: 'radial-close-hub' });
   closeHub.appendChild(svgEl('circle', { cx, cy, r: 12 }));
   const closeTxt = svgEl('text', { class: 'radial-close-x', x: cx, y: cy });
   closeTxt.textContent = '✕';
   closeHub.appendChild(closeTxt);
-  closeHub.addEventListener('pointerdown', blockEventBleed);
-  closeHub.addEventListener('touchstart', blockEventBleed, { passive: false });
+  closeHub.addEventListener('pointerdown', stopHubBleedOnly);
+  closeHub.addEventListener('touchstart', stopHubBleedOnly, { passive: true });
   closeHub.addEventListener('click', (ev) => {
     ev.stopPropagation();
     ev.preventDefault();
