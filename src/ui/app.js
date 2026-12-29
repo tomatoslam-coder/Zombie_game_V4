@@ -367,16 +367,27 @@ function handleCoreEventForVfx(eventName, payload) {
       renderActiveMatch();
     });
   } else if (eventName === 'zombie:moved' && payload?.from_zone && payload?.to_zone) {
-    // Bug Fix #3: Smooth sliding ghost for every zombie movement
-    vfxController.enqueue(() =>
-      mapRenderer.animateZombieSlideGhost(
-        payload.from_zone,
-        payload.to_zone,
-        payload.zombie_type || 'walker',
-        snap,
-        vfxController.getSlideMs()
-      )
-    );
+    // Bug #5: Suppress destination standee until slide animation completes (eliminates teleport-then-ghost glitch)
+    const movingZombieId = payload.zombie_id || null;
+    if (movingZombieId && mapRenderer) {
+      mapRenderer.suppressZombieVisual(movingZombieId);
+    }
+    vfxController.enqueue(async () => {
+      try {
+        await mapRenderer.animateZombieSlideGhost(
+          payload.from_zone,
+          payload.to_zone,
+          payload.zombie_type || 'walker',
+          snap,
+          vfxController.getSlideMs()
+        );
+      } finally {
+        if (movingZombieId && mapRenderer) {
+          mapRenderer.unsuppressZombieVisual(movingZombieId);
+        }
+        renderActiveMatch();
+      }
+    });
   } else if (eventName === 'zombie:split' && Array.isArray(payload?.branches)) {
     const branchZones = payload.branches.map((b) => b.zone_id).filter(Boolean);
     vfxController.enqueue(() =>
@@ -540,6 +551,9 @@ function createFreshEngine() {
   }
   if (vfxController) {
     vfxController.clearAll();
+  }
+  if (mapRenderer && typeof mapRenderer.clearSuppressedZombies === 'function') {
+    mapRenderer.clearSuppressedZombies();
   }
   if (modalController) {
     modalController.close(true);
@@ -1870,6 +1884,8 @@ engine.performAction(ENGINE_ACTIONS.SEARCH, { carId, useFreeSearch })
     uiState.lastSearchDrawnCards = drawnIds;
   }
 
+  const overflowCards = Array.isArray(res.overflow_cards) ? res.overflow_cards : [];
+
   // Handle Aaahh!! informational interrupt cleanly via full-screen red flash + alert + acknowledgeInterrupt()
   if (res.aaahh_interrupt) {
     document.body.classList.remove('aaahh-screen-flash');
@@ -1892,6 +1908,9 @@ engine.performAction(ENGINE_ACTIONS.SEARCH, { carId, useFreeSearch })
         const top = sNow.interrupt_stack[sNow.interrupt_stack.length - 1];
         if (top && top.type === 'INT_AAAHH_SPAWN') {
           runCoreIntent(() => engine.acknowledgeInterrupt({ acknowledged: true }));
+        }
+        if (overflowCards.length > 0) {
+          openTradeModalForActive('free_search', overflowCards);
         }
       },
     });
@@ -1918,17 +1937,28 @@ engine.performAction(ENGINE_ACTIONS.SEARCH, { carId, useFreeSearch })
 
     const hint = document.createElement('div');
     hint.className = 'search-reveal-hint';
-    hint.textContent = '點擊任意處繼續 / Tap to continue';
+    hint.textContent =
+      overflowCards.length > 0
+        ? '背包已滿！點擊任意處選擇保留或棄置 / Tap to manage overflow'
+        : '點擊任意處繼續 / Tap to continue';
 
     backdrop.appendChild(row);
     backdrop.appendChild(hint);
 
+    let dismissed = false;
     const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
       if (backdrop.parentNode) backdrop.remove();
+      if (overflowCards.length > 0) {
+        openTradeModalForActive('free_search', overflowCards);
+      }
     };
     backdrop.addEventListener('click', dismiss, { once: true });
     document.body.appendChild(backdrop);
     setTimeout(dismiss, 2800);
+  } else if (overflowCards.length > 0) {
+    openTradeModalForActive('free_search', overflowCards);
   }
   renderActiveMatch();
 }
@@ -1943,12 +1973,19 @@ function executeOpenDoor(targetZoneId) {
   }
 }
 
-function openTradeModalForActive(mode = 'trade') {
+function openTradeModalForActive(mode = 'trade', overflowCards = []) {
   const snap = engine.getSnapshot();
   modalController.openTradeModal({
     mode,
     snap,
     catalogs,
+    overflowCards,
+    onImmediateDiscard: ({ slotArea, slotIndex }) => {
+      const res = runCoreIntent(() =>
+        engine.performAction(ENGINE_ACTIONS.DISCARD_CARD, { slotArea, slotIndex })
+      );
+      return res ? engine.getSnapshot() : null;
+    },
     onConfirmFreeReorg: (layout) => {
       uiState.freeReorganizeForSurvivorId = null;
       runCoreIntent(() =>

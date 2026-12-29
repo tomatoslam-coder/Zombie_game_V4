@@ -261,5 +261,131 @@ runTest('T3: Incompatible schema_version and missing runtime fail loudly', () =>
   assert.throws(() => engine.exportSavePayload(), /STATE_00_SETUP/);
 });
 
+// =========================================================================
+// TEST 4: Full-Inventory Search Overflow + Save/Load + 0-AP Reorganize
+// =========================================================================
+runTest('T4: Full-inventory Search stores _pendingSearchOverflow, survives Save/Load, and swaps cleanly for 0 AP', () => {
+  const engineA = new GameEngine({ gameData, rng: () => 0.25 });
+  engineA.startMission('00', ['wanda', 'amy', 'doug', 'josh']);
+  engineA.activateSurvivor('wanda');
+
+  // Fill all 5 inventory slots (2 hand + 3 reserve) and place a known card on top of equipment_deck
+  const wanda = engineA._state.getSurvivor('wanda');
+  wanda.hand_slots = [
+    { card_id: 'pan', requires_reload: false, is_loaded: true, is_wound: false },
+    { card_id: 'crowbar', requires_reload: false, is_loaded: true, is_wound: false },
+  ];
+  wanda.reserve_slots = [
+    { card_id: 'water', requires_reload: false, is_loaded: true, is_wound: false },
+    { card_id: 'rice', requires_reload: false, is_loaded: true, is_wound: false },
+    { card_id: 'canned_food', requires_reload: false, is_loaded: true, is_wound: false },
+  ];
+  engineA._state.equipment_deck.unshift('katana');
+
+  const searchRes = engineA.performAction(ENGINE_ACTIONS.SEARCH, {});
+  assert.equal(searchRes.overflow_cards.length, 1);
+  assert.equal(searchRes.overflow_cards[0].card_id, 'katana');
+
+  // Serialize while overflow is pending and restore into a brand-new engine
+  const jsonRoundTrip = JSON.parse(JSON.stringify(engineA.exportSavePayload()));
+  assert.equal(jsonRoundTrip.runtime.action_engine.pending_search_overflow.length, 1);
+
+  const engineB = new GameEngine({ gameData, rng: () => 0.25 });
+  engineB.loadFromSavePayload(jsonRoundTrip);
+
+  const wandaBeforeReorg = engineB.getSnapshot().survivors.find((s) => s.id === 'wanda');
+  const apBefore = wandaBeforeReorg.ap_remaining;
+  const discardBefore = engineB.getSnapshot().equipment_discard_count;
+
+  // Swap newly drawn katana into Hand 1, omitting pan (which is reshuffle-excluded) & keeping crowbar/water/rice/canned_food -> wait: omit 'water' so it goes to equipment_discard!
+  engineB.performAction(ENGINE_ACTIONS.FREE_REORGANIZE_AFTER_SEARCH, {
+    layout: {
+      hand_slots: [searchRes.overflow_cards[0], wandaBeforeReorg.hand_slots[1]],
+      reserve_slots: [
+        wandaBeforeReorg.hand_slots[0],
+        wandaBeforeReorg.reserve_slots[1],
+        wandaBeforeReorg.reserve_slots[2],
+      ],
+    },
+  });
+
+  const snapAfter = engineB.getSnapshot();
+  const wandaAfter = snapAfter.survivors.find((s) => s.id === 'wanda');
+  assert.equal(wandaAfter.ap_remaining, apBefore, 'Free reorganize after search must cost 0 AP');
+  assert.equal(wandaAfter.hand_slots[0].card_id, 'katana', 'Overflow card katana must be kept in Hand 1');
+  assert.equal(snapAfter.equipment_discard_count, discardBefore + 1, 'Unkept water must move to equipment_discard');
+});
+
+// =========================================================================
+// TEST 5: Plenty of Ammo & Plenty of Shells Passive Re-roll (active_in_bag + Save/Load)
+// =========================================================================
+runTest('T5: Plenty of Ammo (reserve) triggers COMBAT_REROLL_CHOICE, survives Save/Load, and REROLL replaces initial miss', () => {
+  // First roll = 1 (miss with Pistol 4+), second roll = 6 (hit!)
+  const rollsQueueA = [1];
+  const engineA = new GameEngine({
+    gameData,
+    rng: () => 0.5,
+    rollFn: () => rollsQueueA.shift() ?? 1,
+  });
+  engineA.startMission('00', ['wanda', 'amy', 'doug', 'josh']);
+  engineA.activateSurvivor('wanda');
+
+  const wanda = engineA._state.getSurvivor('wanda');
+  // Put a Walker in an adjacent LOS street or same zone (only Wanda in target zone -> clean zombie hit!)
+  // Move other survivors out or target a street zone with 1 Walker
+  const startZone = wanda.zone_id;
+  // Move amy, doug, josh away so ranged shot hits Walker directly without friendly fire tie
+  for (const sid of ['amy', 'doug', 'josh']) {
+    engineA._state.getSurvivor(sid).zone_id = '1B:room_1';
+  }
+  engineA._state.zombies.push({
+    id: 'z_walker_ammo_test',
+    type: 'walker',
+    zone_id: startZone,
+    actions_remaining: 1,
+    has_acted_this_phase: false,
+  });
+
+  // Equip Pistol in hand and Plenty of Ammo in RESERVE (active_in_bag)
+  wanda.hand_slots = [{ card_id: 'pistol', requires_reload: false, is_loaded: true, is_wound: false }];
+  wanda.reserve_slots = [{ card_id: 'plenty_of_ammo', requires_reload: false, is_loaded: true, is_wound: false }];
+
+  const atkRes = engineA.performAction(ENGINE_ACTIONS.RANGED_COMBAT, {
+    weaponSlotIndices: [0],
+    targetZoneId: startZone,
+  });
+
+  assert.equal(atkRes.status, 'PENDING_INPUT');
+  const snapPaused = engineA.getSnapshot();
+  assert.equal(snapPaused.pending_input?.prompt_type, 'COMBAT_REROLL_CHOICE');
+  assert.equal(snapPaused.pending_input.payload.source_card_id, 'plenty_of_ammo');
+  assert.deepEqual(snapPaused.pending_input.payload.rolls, [1]);
+  assert.equal(snapPaused.pending_input.payload.hits, 0);
+
+  // Serialize mid-COMBAT_REROLL_CHOICE and load into a brand-new engine that rolls 6 on re-roll
+  const jsonRoundTrip = JSON.parse(JSON.stringify(engineA.exportSavePayload()));
+  assert.ok(jsonRoundTrip.runtime.combat_engine.pending_reroll_context, 'pending_reroll_context must be serialized');
+
+  const engineB = new GameEngine({
+    gameData,
+    rng: () => 0.5,
+    rollFn: () => 6,
+  });
+  engineB.loadFromSavePayload(jsonRoundTrip);
+
+  const rerollRes = engineB.resolvePendingInput('REROLL');
+  assert.equal(rerollRes.status, 'RESOLVED');
+  assert.equal(rerollRes.rerolled, true);
+  assert.deepEqual(rerollRes.rolls, [6]);
+  assert.equal(rerollRes.hits, 1);
+  assert.equal(rerollRes.kills.length, 1);
+  assert.equal(engineB.getSnapshot().pending_input, null);
+  assert.equal(
+    engineB.getSnapshot().zombies.some((z) => z.id === 'z_walker_ammo_test'),
+    false,
+    'Walker must be killed by the re-rolled 6'
+  );
+});
+
 console.log(`\n=== M3 SAVE/LOAD SUMMARY: ${passed} passed, ${failed} failed ===`);
 if (failed > 0) process.exit(1);

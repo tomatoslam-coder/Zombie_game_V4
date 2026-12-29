@@ -5,7 +5,7 @@
  * for 100% offline play, with cache-first same-origin GET resolution.
  */
 
-const CACHE_NAME = 'zombicide-v4-offline-v4';
+const CACHE_NAME = 'zombicide-v4-offline-v5';
 
 const PRECACHE_URLS = [
   './',

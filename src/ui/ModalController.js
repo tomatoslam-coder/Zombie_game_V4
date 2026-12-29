@@ -89,43 +89,60 @@ export class ModalController {
    *   mode: 'trade' | 'free_search',
    *   snap: object,
    *   catalogs: { equipment: object, skills: object },
+   *   overflowCards?: object[],
+   *   onImmediateDiscard?: (params: { slotArea: 'hand'|'reserve', slotIndex: number }) => object | null,
    *   onConfirmFreeReorg: (layout: { hand_slots: object[], reserve_slots: object[] }) => void,
    *   onConfirmTrade: (params: object) => void,
    *   onOpenCraft: (recipeId: string) => void
    * }} opts
    */
-  openTradeModal({ mode, snap, catalogs, onConfirmFreeReorg, onConfirmTrade, onOpenCraft }) {
-    const active = (snap.survivors || []).find((s) => s.id === snap.active_survivor_id);
-    if (!active) return;
+  openTradeModal({
+    mode,
+    snap,
+    catalogs,
+    overflowCards = [],
+    onImmediateDiscard = null,
+    onConfirmFreeReorg,
+    onConfirmTrade,
+    onOpenCraft,
+  }) {
+    let liveSnap = snap;
+    const getActive = () =>
+      (liveSnap.survivors || []).find((s) => s.id === liveSnap.active_survivor_id) || null;
+    if (!getActive()) return;
 
-    const eligiblePartners =
-      mode === 'trade'
-        ? (snap.survivors || []).filter(
-            (s) =>
-              s.id !== active.id &&
-              s.is_alive &&
-              s.zone_id === active.zone_id &&
-              s.in_car_id === null
-          )
-        : [];
+    const getEligiblePartners = () => {
+      const active = getActive();
+      if (!active || mode !== 'trade') return [];
+      return (liveSnap.survivors || []).filter(
+        (s) =>
+          s.id !== active.id &&
+          s.is_alive &&
+          s.zone_id === active.zone_id &&
+          s.in_car_id === null
+      );
+    };
 
-    let selectedPartnerId = eligiblePartners[0]?.id || null;
+    const hasPendingOverflow = Array.isArray(overflowCards) && overflowCards.length > 0;
+    let selectedPartnerId = getEligiblePartners()[0]?.id || null;
     let uidCounter = 1;
 
     const tagCards = (cards, originOwner, originArea) =>
       (cards || []).map((c, idx) => ({
         uid: `c_${uidCounter++}`,
         card: structuredClone(c),
-        originOwner, // 'self' | 'partner'
-        originArea, // 'hand' | 'reserve'
+        originOwner, // 'self' | 'partner' | 'overflow'
+        originArea, // 'hand' | 'reserve' | 'overflow'
         originIndex: idx,
       }));
 
     // Ephemeral modal draft slots (fixed-length arrays with null for empty slots)
     let draft = null;
-    let selectedSlot = null; // { side: 'self'|'partner', area: 'hand'|'reserve', index: number }
+    let selectedSlot = null; // { side: 'self'|'partner'|'overflow', area: 'hand'|'reserve'|'overflow', index: number }
 
-    const initDraft = () => {
+    const initDraft = (preserveOverflow = null) => {
+      const active = getActive();
+      const eligiblePartners = getEligiblePartners();
       const partner = eligiblePartners.find((p) => p.id === selectedPartnerId) || null;
       const selfResCap = survivorHasHoard(active) ? 4 : 3;
       const partResCap = partner ? (survivorHasHoard(partner) ? 4 : 3) : 0;
@@ -135,6 +152,13 @@ export class ModalController {
         while (out.length < cap) out.push(null);
         return out;
       };
+
+      const overflowEntries =
+        preserveOverflow !== null
+          ? preserveOverflow
+          : hasPendingOverflow
+            ? tagCards(overflowCards, 'overflow', 'overflow')
+            : [];
 
       draft = {
         self: {
@@ -149,6 +173,9 @@ export class ModalController {
               reserve: pad(tagCards(partner.reserve_slots, 'partner', 'reserve'), partResCap),
             }
           : null,
+        overflow: {
+          overflow: overflowEntries,
+        },
       };
       selectedSlot = null;
     };
@@ -157,7 +184,7 @@ export class ModalController {
 
     const getEntry = (ref) => {
       if (!ref || !draft[ref.side]) return null;
-      return draft[ref.side][ref.area][ref.index] || null;
+      return draft[ref.side][ref.area]?.[ref.index] || null;
     };
 
     const setEntry = (ref, val) => {
@@ -207,7 +234,7 @@ export class ModalController {
         return;
       }
 
-      // Tap-to-swap / move between any two non-Wounded slots
+      // Tap-to-swap / move between any two non-Wounded slots (including overflow tray)
       const srcEntry = getEntry(selectedSlot);
       setEntry(selectedSlot, clickedEntry);
       setEntry(clickedRef, srcEntry);
@@ -216,7 +243,7 @@ export class ModalController {
     };
 
     const handleSendToOther = () => {
-      if (!selectedSlot || !draft.partner) return;
+      if (!selectedSlot || !draft.partner || selectedSlot.side === 'overflow') return;
       const entry = getEntry(selectedSlot);
       if (!entry || isWoundEntry(entry)) return;
       const otherSide = selectedSlot.side === 'self' ? 'partner' : 'self';
@@ -232,6 +259,27 @@ export class ModalController {
       if (!selectedSlot) return;
       const entry = getEntry(selectedSlot);
       if (!entry || isWoundEntry(entry)) return;
+
+      // Bug #3: Immediate 0-AP DISCARD_CARD for active survivor's own live card
+      if (
+        typeof onImmediateDiscard === 'function' &&
+        entry.originOwner === 'self' &&
+        (entry.originArea === 'hand' || entry.originArea === 'reserve')
+      ) {
+        const updatedSnap = onImmediateDiscard({
+          slotArea: entry.originArea,
+          slotIndex: entry.originIndex,
+        });
+        if (updatedSnap) {
+          liveSnap = updatedSnap;
+          // Preserve any overflow cards currently still in the overflow tray
+          const remainingOverflow = draft.overflow.overflow.filter(Boolean);
+          initDraft(remainingOverflow);
+          render();
+        }
+        return;
+      }
+
       setEntry(selectedSlot, null);
       selectedSlot = null;
       render();
@@ -242,7 +290,8 @@ export class ModalController {
       const selfReserve = draft.self.reserve.filter(Boolean).map((e) => e.card);
 
       if (mode === 'free_search') {
-        this.close();
+        this._isLocked = false;
+        this.close(true);
         onConfirmFreeReorg({ hand_slots: selfHand, reserve_slots: selfReserve });
         return;
       }
@@ -285,6 +334,56 @@ export class ModalController {
       });
     };
 
+    const renderSlotButton = (sideKey, areaKey, entry, idx) => {
+      const isSelected =
+        selectedSlot &&
+        selectedSlot.side === sideKey &&
+        selectedSlot.area === areaKey &&
+        selectedSlot.index === idx;
+      const isWound = isWoundEntry(entry);
+      const isUnloaded = Boolean(entry && entry.card.requires_reload && entry.card.is_loaded === false);
+
+      const slotBtn = el(
+        'button',
+        `trade-slot${entry ? ' is-filled' : ' is-empty'}${isSelected ? ' is-selected' : ''}${
+          isWound ? ' is-wound' : ''
+        }${isUnloaded ? ' is-unloaded' : ''}${sideKey === 'overflow' ? ' is-overflow-slot' : ''}`
+      );
+      slotBtn.type = 'button';
+      slotBtn.dataset.side = sideKey;
+      slotBtn.dataset.area = areaKey;
+      slotBtn.dataset.index = String(idx);
+      if (isWound) slotBtn.disabled = true;
+
+      if (!entry) {
+        slotBtn.appendChild(
+          el(
+            'span',
+            'trade-empty-txt',
+            areaKey === 'hand' ? `Hand ${idx + 1}` : areaKey === 'overflow' ? '棄置區' : `Bag ${idx + 1}`
+          )
+        );
+      } else {
+        const def = lookupEquipmentDef(catalogs.equipment, entry.card.card_id);
+        const name = isWound ? 'Wounded' : def?.name || entry.card.card_id.replace(/_/g, ' ');
+        const thumbWrap = el('div', 'trade-thumb-wrap');
+        const img = el('img', 'trade-thumb-img');
+        img.alt = name;
+        applyImageAsset(img, AssetRegistry.getEquipmentAsset(entry.card.card_id, name));
+        thumbWrap.appendChild(img);
+        if (isUnloaded) {
+          thumbWrap.appendChild(el('span', 'equip-badge badge-unloaded', '空彈 / UNLOADED'));
+        }
+        if (isWound) {
+          thumbWrap.appendChild(el('span', 'equip-badge badge-wound', '🔒 WOUND'));
+        }
+        slotBtn.append(thumbWrap, el('div', 'trade-card-name', name));
+      }
+
+      slotBtn.addEventListener('click', () => handleSlotTap(sideKey, areaKey, idx));
+      return slotBtn;
+    };
+
     const renderPane = (sideKey, titleText) => {
       const sideData = draft[sideKey];
       const pane = el('div', 'trade-pane');
@@ -300,49 +399,7 @@ export class ModalController {
         );
 
         sideData[areaKey].forEach((entry, idx) => {
-          const isSelected =
-            selectedSlot &&
-            selectedSlot.side === sideKey &&
-            selectedSlot.area === areaKey &&
-            selectedSlot.index === idx;
-          const isWound = isWoundEntry(entry);
-          const isUnloaded = Boolean(entry && entry.card.requires_reload && entry.card.is_loaded === false);
-
-          const slotBtn = el(
-            'button',
-            `trade-slot${entry ? ' is-filled' : ' is-empty'}${isSelected ? ' is-selected' : ''}${
-              isWound ? ' is-wound' : ''
-            }${isUnloaded ? ' is-unloaded' : ''}`
-          );
-          slotBtn.type = 'button';
-          slotBtn.dataset.side = sideKey;
-          slotBtn.dataset.area = areaKey;
-          slotBtn.dataset.index = String(idx);
-          if (isWound) slotBtn.disabled = true;
-
-          if (!entry) {
-            slotBtn.appendChild(
-              el('span', 'trade-empty-txt', areaKey === 'hand' ? `Hand ${idx + 1}` : `Bag ${idx + 1}`)
-            );
-          } else {
-            const def = lookupEquipmentDef(catalogs.equipment, entry.card.card_id);
-            const name = isWound ? 'Wounded' : def?.name || entry.card.card_id.replace(/_/g, ' ');
-            const thumbWrap = el('div', 'trade-thumb-wrap');
-            const img = el('img', 'trade-thumb-img');
-            img.alt = name;
-            applyImageAsset(img, AssetRegistry.getEquipmentAsset(entry.card.card_id, name));
-            thumbWrap.appendChild(img);
-            if (isUnloaded) {
-              thumbWrap.appendChild(el('span', 'equip-badge badge-unloaded', '空彈 / UNLOADED'));
-            }
-            if (isWound) {
-              thumbWrap.appendChild(el('span', 'equip-badge badge-wound', '🔒 WOUND'));
-            }
-            slotBtn.append(thumbWrap, el('div', 'trade-card-name', name));
-          }
-
-          slotBtn.addEventListener('click', () => handleSlotTap(sideKey, areaKey, idx));
-          grid.appendChild(slotBtn);
+          grid.appendChild(renderSlotButton(sideKey, areaKey, entry, idx));
         });
 
         pane.appendChild(grid);
@@ -353,7 +410,13 @@ export class ModalController {
       return pane;
     };
 
+    if (hasPendingOverflow) {
+      this._isLocked = true;
+    }
+
     const render = () => {
+      const active = getActive();
+      const eligiblePartners = getEligiblePartners();
       this.containerEl.innerHTML = '';
       const modal = el('div', 'modal-card modal-trade');
       modal.dataset.modalType = mode === 'free_search' ? 'free_reorganize' : 'trade';
@@ -363,16 +426,41 @@ export class ModalController {
         el(
           'h3',
           'modal-title',
-          mode === 'free_search'
-            ? '✨ 搜索後免費整理 / Free Reorganize (0 AP)'
-            : '🎒 整理與交易 / Reorganize & Trade (1 AP)'
+          hasPendingOverflow
+            ? '📦 背包已滿！選擇保留或棄置新裝備 (0 AP)'
+            : mode === 'free_search'
+              ? '✨ 搜索後免費整理 / Free Reorganize (0 AP)'
+              : '🎒 整理與交易 / Reorganize & Trade (1 AP)'
         )
       );
-      const closeBtn = el('button', 'drawer-close-btn', '✕');
-      closeBtn.type = 'button';
-      closeBtn.addEventListener('click', () => this.close());
-      top.appendChild(closeBtn);
+      if (!hasPendingOverflow) {
+        const closeBtn = el('button', 'drawer-close-btn', '✕');
+        closeBtn.type = 'button';
+        closeBtn.addEventListener('click', () => this.close());
+        top.appendChild(closeBtn);
+      }
       modal.appendChild(top);
+
+      // Bug #1: Newly drawn overflow tray (player swaps into Hand/Reserve or leaves here to discard)
+      if (hasPendingOverflow && draft.overflow.overflow.length > 0) {
+        const ovPane = el('div', 'trade-pane trade-overflow-pane');
+        ovPane.appendChild(
+          el(
+            'div',
+            'trade-group-label trade-overflow-label',
+            '🆕 新抽到的溢出裝備（點擊此區裝備再點下方欄位即可交換；留在此區將於確認後棄置）'
+          )
+        );
+        const ovGrid = el(
+          'div',
+          `trade-slot-grid cols-${Math.min(3, Math.max(1, draft.overflow.overflow.length))}`
+        );
+        draft.overflow.overflow.forEach((entry, idx) => {
+          ovGrid.appendChild(renderSlotButton('overflow', 'overflow', entry, idx));
+        });
+        ovPane.appendChild(ovGrid);
+        modal.appendChild(ovPane);
+      }
 
       // Partner selector tabs if multiple same-zone teammates exist
       if (mode === 'trade' && eligiblePartners.length > 0) {
@@ -397,7 +485,7 @@ export class ModalController {
 
       // Inline 0-AP Craft buttons if active survivor currently holds ingredients
       const craftables = detectCraftableRecipes(active);
-      if (craftables.length > 0) {
+      if (craftables.length > 0 && !hasPendingOverflow) {
         const craftStrip = el('div', 'modal-craft-strip');
         for (const rec of craftables) {
           const cBtn = el('button', 'btn-craft-glow', rec.label);
@@ -430,7 +518,7 @@ export class ModalController {
           el('span', 'trade-sel-hint', `已選擇：${selName}（點選另一格交換，或執行下方操作）`)
         );
         const btnWrap = el('div', 'trade-sel-btns');
-        if (draft.partner) {
+        if (draft.partner && selectedSlot.side !== 'overflow') {
           const otherSide = selectedSlot.side === 'self' ? 'partner' : 'self';
           const canSend = findFirstEmptySlot(otherSide) !== null;
           const sendBtn = el('button', 'btn-secondary-sm', '⇄ 送給對方 / Send');
@@ -441,21 +529,25 @@ export class ModalController {
         }
         const discBtn = el('button', 'btn-danger-sm', '🗑 棄置 (0 AP)');
         discBtn.type = 'button';
+        discBtn.id = 'btn-trade-discard-0ap';
         discBtn.addEventListener('click', handleDiscardSelected);
         btnWrap.appendChild(discBtn);
         actionRow.appendChild(btnWrap);
       } else {
         actionRow.appendChild(
-          el('span', 'trade-sel-hint', '點擊任一張非傷口卡牌，再點擊目標欄位即可移動或交換（紅框傷口卡無法丟棄或交易）。')
+          el('span', 'trade-sel-hint', '點擊任一張非傷口卡牌，再點擊目標欄位即可移動或交換；點擊「棄置 (0 AP)」會立即免費丟棄。')
         );
       }
       modal.appendChild(actionRow);
 
       // Footer
       const footer = el('div', 'modal-footer');
-      const cancelBtn = el('button', 'btn-secondary-sm', '取消 / Cancel');
-      cancelBtn.type = 'button';
-      cancelBtn.addEventListener('click', () => this.close());
+      if (!hasPendingOverflow) {
+        const cancelBtn = el('button', 'btn-secondary-sm', '關閉 / Close');
+        cancelBtn.type = 'button';
+        cancelBtn.addEventListener('click', () => this.close());
+        footer.appendChild(cancelBtn);
+      }
 
       const confirmBtn = el(
         'button',
@@ -466,7 +558,7 @@ export class ModalController {
       confirmBtn.id = 'btn-trade-confirm';
       confirmBtn.addEventListener('click', handleConfirm);
 
-      footer.append(cancelBtn, confirmBtn);
+      footer.appendChild(confirmBtn);
       modal.appendChild(footer);
 
       this.containerEl.appendChild(modal);
@@ -938,7 +1030,7 @@ export class ModalController {
           const thumb = el('div', 'pending-card-thumb');
           const img = el('img');
           img.alt = zType;
-          applyImageAsset(img, AssetRegistry.getZombieAsset(zType));
+          applyImageAsset(img, AssetRegistry.getZombieStandeeAsset(zType));
           thumb.appendChild(img);
 
           const body = el('div', 'pending-card-body');
@@ -956,6 +1048,61 @@ export class ModalController {
         btn.addEventListener('click', () => resolveChoice(cid));
         grid.appendChild(btn);
       }
+      modal.appendChild(grid);
+    } else if (promptType === 'COMBAT_REROLL_CHOICE') {
+      const sourceId = payload.source_card_id || 'plenty_of_ammo';
+      const sourceDef = lookupEquipmentDef(catalogs.equipment, sourceId);
+      const sourceName =
+        sourceDef?.name || (sourceId === 'plenty_of_shells' ? 'Plenty of Shells' : 'Plenty of Ammo');
+      const rolls = Array.isArray(payload.rolls) ? payload.rolls : [];
+      const acc = Number(payload.accuracy ?? 4);
+      const bonus = Number(payload.roll_bonus ?? 0);
+      const hits = Number(payload.hits ?? 0);
+
+      buildHeader(`🎲 ${sourceName} 重擲選擇`, `命中 ${hits}/${rolls.length}`, 'pill-accent');
+      modal.appendChild(
+        el(
+          'div',
+          'pending-subtitle',
+          `持有「${sourceName}」（門檻 ${acc}+${bonus > 0 ? `，含 +${bonus} 加成` : ''}）。請選擇保留本次擲骰結果，或將全部骰子重擲一次：`
+        )
+      );
+
+      const diceRow = el('div', 'pending-reroll-dice-row');
+      for (const r of rolls) {
+        const isHit = Math.min(6, r + bonus) >= acc;
+        diceRow.appendChild(
+          el('span', `pending-reroll-die${isHit ? ' is-hit' : ' is-miss'}`, String(r))
+        );
+      }
+      modal.appendChild(diceRow);
+
+      const grid = el('div', 'pending-choice-grid cols-2');
+
+      const keepBtn = el('button', 'pending-choice-card is-keep-card');
+      keepBtn.type = 'button';
+      keepBtn.dataset.choice = 'KEEP';
+      const keepBody = el('div', 'pending-card-body');
+      keepBody.appendChild(el('div', 'pending-card-title', '✓ 保留結果 / Keep Result'));
+      keepBody.appendChild(el('div', 'pending-card-meta', `直接套用目前 ${hits} 次命中`));
+      keepBtn.appendChild(keepBody);
+      keepBtn.addEventListener('click', () => resolveChoice('KEEP'));
+
+      const rerollBtn = el('button', 'pending-choice-card is-reroll-card');
+      rerollBtn.type = 'button';
+      rerollBtn.dataset.choice = 'REROLL';
+      const rerollThumb = el('div', 'pending-card-thumb');
+      const rImg = el('img');
+      rImg.alt = sourceName;
+      applyImageAsset(rImg, AssetRegistry.getEquipmentAsset(sourceId, sourceName));
+      rerollThumb.appendChild(rImg);
+      const rerollBody = el('div', 'pending-card-body');
+      rerollBody.appendChild(el('div', 'pending-card-title', '🎲 全部重擲一次 / Re-roll All'));
+      rerollBody.appendChild(el('div', 'pending-card-meta', '新結果將完全取代本次擲骰'));
+      rerollBtn.append(rerollThumb, rerollBody);
+      rerollBtn.addEventListener('click', () => resolveChoice('REROLL'));
+
+      grid.append(keepBtn, rerollBtn);
       modal.appendChild(grid);
     } else if (
       promptType === 'ABOMINATION_SPLIT_CHOICE' ||

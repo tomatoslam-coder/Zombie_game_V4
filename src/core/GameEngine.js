@@ -461,6 +461,11 @@ export class GameEngine {
       return this._combatEngine.resolvePendingTargetSelection(choice);
     }
 
+    if (promptType === PENDING_INPUT_TYPES.COMBAT_REROLL_CHOICE) {
+      const choice = typeof input === 'string' ? input : input?.choice;
+      return this._combatEngine.resolvePendingRerollChoice(choice);
+    }
+
     if (promptType === PENDING_INPUT_TYPES.LEVEL_UP_SKILL_CHOICE) {
       const choice = typeof input === 'string' ? input : input?.choice;
       return this._combatEngine.resolveLevelUpSkillChoice(choice);

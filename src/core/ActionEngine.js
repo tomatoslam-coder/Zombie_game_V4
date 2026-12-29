@@ -83,6 +83,9 @@ export class ActionEngine {
     /** @type {Map<string, string[]>} Tracks card IDs drawn in the survivor's latest search (for Destiny skill) */
     this._lastSearchDrawnCards = new Map();
 
+    /** @type {Map<string, Array<object>>} Tracks overflow card instances from full-inventory Search awaiting 0-AP reorganize */
+    this._pendingSearchOverflow = new Map();
+
     /** @type {((zombieType: string, reason: string) => any) | null} Hook wired by GameEngine to ZombieEngine.triggerExtraActivation */
     this._extraActivationHandler = null;
   }
@@ -190,6 +193,20 @@ export class ActionEngine {
    */
   _clearFreeSearchReorganize(survivorId) {
     this._freeSearchReorganizeEligible.delete(survivorId);
+    const pendingOverflow = this._pendingSearchOverflow.get(survivorId);
+    if (pendingOverflow && pendingOverflow.length > 0) {
+      for (const card of pendingOverflow) {
+        if (
+          card &&
+          !card.is_wound &&
+          card.card_id !== 'wounded' &&
+          !EQUIPMENT_RESHUFFLE_EXCLUDED_IDS.includes(card.card_id)
+        ) {
+          this.state.equipment_discard.push(card.card_id);
+        }
+      }
+    }
+    this._pendingSearchOverflow.delete(survivorId);
   }
 
   /**
@@ -761,6 +778,11 @@ export class ActionEngine {
       drawnCards.map((d) => d.card.card_id)
     );
     this._freeSearchReorganizeEligible.add(survivorId);
+    if (overflowCards.length > 0) {
+      this._pendingSearchOverflow.set(survivorId, structuredClone(overflowCards));
+    } else {
+      this._pendingSearchOverflow.delete(survivorId);
+    }
 
     const result = {
       survivor_id: survivorId,
@@ -904,7 +926,8 @@ export class ActionEngine {
       throw new Error(`ActionEngine: Layout exceeds ${reserveCap} reserve_slots (received ${layout.reserve_slots.length}).`);
     }
 
-    const ownedPool = [...survivor.hand_slots, ...survivor.reserve_slots];
+    const pendingOverflow = this._pendingSearchOverflow.get(survivor.id) || [];
+    const ownedPool = [...survivor.hand_slots, ...survivor.reserve_slots, ...pendingOverflow];
     const remainingOwned = [...ownedPool];
 
     const consumeOwned = (cardRef) => {
@@ -943,6 +966,7 @@ export class ActionEngine {
 
     survivor.hand_slots = nextHands;
     survivor.reserve_slots = nextReserves;
+    this._pendingSearchOverflow.delete(survivor.id);
   }
 
   /**
@@ -1712,13 +1736,14 @@ export class ActionEngine {
   }
 
   /**
-   * M3: Export ActionEngine runtime state (_freeSearchReorganizeEligible Set and _lastSearchDrawnCards Map).
-   * @returns {{ free_search_reorganize_eligible: string[], last_search_drawn_cards: Array<[string, any]> }}
+   * M3: Export ActionEngine runtime state (_freeSearchReorganizeEligible Set, _lastSearchDrawnCards Map, _pendingSearchOverflow Map).
+   * @returns {{ free_search_reorganize_eligible: string[], last_search_drawn_cards: Array<[string, any]>, pending_search_overflow: Array<[string, Array<object>]> }}
    */
   serializeRuntime() {
     return structuredClone({
       free_search_reorganize_eligible: Array.from(this._freeSearchReorganizeEligible),
       last_search_drawn_cards: Array.from(this._lastSearchDrawnCards.entries()),
+      pending_search_overflow: Array.from(this._pendingSearchOverflow.entries()),
     });
   }
 
@@ -1736,7 +1761,11 @@ export class ActionEngine {
     const drawnEntries = Array.isArray(data.last_search_drawn_cards)
       ? structuredClone(data.last_search_drawn_cards)
       : [];
+    const overflowEntries = Array.isArray(data.pending_search_overflow)
+      ? structuredClone(data.pending_search_overflow)
+      : [];
     this._freeSearchReorganizeEligible = new Set(eligible);
     this._lastSearchDrawnCards = new Map(drawnEntries);
+    this._pendingSearchOverflow = new Map(overflowEntries);
   }
 }

@@ -418,6 +418,7 @@ export const AssetRegistry = Object.freeze({
   getSurvivorAccentColor,
   getSurvivorStandeeAsset,
   getSurvivorPortraitAsset,
+  getZombieAsset: getZombieStandeeAsset,
   getZombieStandeeAsset,
   getEquipmentAsset,
   getVehicleAsset,

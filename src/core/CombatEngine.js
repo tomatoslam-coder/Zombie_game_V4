@@ -89,6 +89,9 @@ export class CombatEngine {
     /** @type {object | null} Saved continuation when paused on ADJ-10 PENDING_INPUT */
     this._pendingTargetAllocation = null;
 
+    /** @type {object | null} Saved continuation when paused on Plenty of Ammo / Shells COMBAT_REROLL_CHOICE */
+    this._pendingRerollContext = null;
+
     /** @type {Array<{ survivor_id: string, tier: 'ORANGE'|'RED', choices: string[] }>} */
     this._pendingLevelUpQueue = [];
 
@@ -1009,6 +1012,65 @@ export class CombatEngine {
       damage_per_hit: damagePerHit,
     });
 
+    // Passive re-roll check: Plenty of Ammo / Plenty of Shells (active_in_bag)
+    const passiveRerollCardId = this._getPassiveRerollSource(survivor, primaryMeta.id);
+    if (passiveRerollCardId) {
+      const request = this.stateMachine.requestPendingInput(
+        PENDING_INPUT_TYPES.COMBAT_REROLL_CHOICE,
+        {
+          attacker_id: survivorId,
+          target_zone_id: targetZoneId,
+          source_card_id: passiveRerollCardId,
+          weapon_ids: entries.map((e) => e.card.card_id),
+          is_dual_wield: isDual,
+          total_dice: totalDice,
+          rolls: [...rolls],
+          roll_bonus: mods.rollBonus,
+          accuracy,
+          hits,
+          damage_per_hit: damagePerHit,
+          allowed_choices: ['KEEP', 'REROLL'],
+        }
+      );
+
+      this._pendingRerollContext = {
+        request_id: request.id,
+        attacker_id: survivorId,
+        target_zone_id: targetZoneId,
+        source_card_id: passiveRerollCardId,
+        weapon_ids: entries.map((e) => e.card.card_id),
+        is_dual_wield: isDual,
+        ap_cost: apCost,
+        noise_added: noiseRes.added,
+        total_dice: totalDice,
+        rolls: [...rolls],
+        roll_bonus: mods.rollBonus,
+        accuracy,
+        hits,
+        damage_per_hit: damagePerHit,
+        is_sniper_override: isSniperOverride,
+        sniper_target_ids: Array.isArray(sniperTargetIds) ? [...sniperTargetIds] : null,
+        use_goalie_mask: useGoalieMask,
+      };
+
+      return {
+        status: 'PENDING_INPUT',
+        mode: 'ranged',
+        attacker_id: survivorId,
+        target_zone_id: targetZoneId,
+        weapon_ids: entries.map((e) => e.card.card_id),
+        is_dual_wield: isDual,
+        ap_cost: apCost,
+        ap_remaining: survivor.ap_remaining,
+        noise_added: noiseRes.added,
+        total_dice: totalDice,
+        rolls,
+        hits,
+        damage_per_hit: damagePerHit,
+        pending_input: structuredClone(request),
+      };
+    }
+
     if (isSniperOverride) {
       const kills = [];
       const absorbedHits = [];
@@ -1464,6 +1526,8 @@ export class CombatEngine {
       hits: ctx.initial_hits,
       hits_unused: ctx.remaining_hits,
       damage_per_hit: ctx.damage_per_hit,
+      rerolled: Boolean(ctx.rerolled),
+      reroll_source: ctx.reroll_source ?? null,
       kills: ctx.kills,
       absorbed_hits: ctx.absorbed_hits,
       wounded_survivors: ctx.wounded_survivors,
@@ -1580,11 +1644,174 @@ export class CombatEngine {
   }
 
   /**
+   * Check whether `survivor` holds `plenty_of_ammo` or `plenty_of_shells` (hand OR reserve)
+   * matching `weaponId`.
+   * @param {object} survivor
+   * @param {string} weaponId
+   * @returns {'plenty_of_ammo'|'plenty_of_shells'|null}
+   */
+  _getPassiveRerollSource(survivor, weaponId) {
+    const ammoWeapons = new Set(['pistol', 'evil_twins', 'rifle', 'sniper_rifle']);
+    const shellWeapons = new Set(['shotgun', 'sawed_off_shotgun', 'sawed_off', 'ma_shotgun']);
+    const allCards = [...(survivor?.hand_slots || []), ...(survivor?.reserve_slots || [])].filter(
+      (c) => c && !c.is_wound
+    );
+    if (ammoWeapons.has(weaponId) && allCards.some((c) => c.card_id === 'plenty_of_ammo')) {
+      return 'plenty_of_ammo';
+    }
+    if (shellWeapons.has(weaponId) && allCards.some((c) => c.card_id === 'plenty_of_shells')) {
+      return 'plenty_of_shells';
+    }
+    return null;
+  }
+
+  /**
+   * Resume an active COMBAT_REROLL_CHOICE PENDING_INPUT (Plenty of Ammo / Plenty of Shells).
+   * @param {'KEEP'|'REROLL'} choice
+   */
+  resolvePendingRerollChoice(choice) {
+    if (
+      !this._pendingRerollContext ||
+      !this.state.pending_input ||
+      this.state.pending_input.prompt_type !== PENDING_INPUT_TYPES.COMBAT_REROLL_CHOICE
+    ) {
+      throw new Error(
+        'CombatEngine.resolvePendingRerollChoice: No active COMBAT_REROLL_CHOICE PENDING_INPUT.'
+      );
+    }
+
+    const normalized = String(choice || '').toUpperCase();
+    if (normalized !== 'KEEP' && normalized !== 'REROLL') {
+      throw new Error(
+        `CombatEngine.resolvePendingRerollChoice: Invalid choice "${String(choice)}" (expected "KEEP" or "REROLL").`
+      );
+    }
+
+    const ctx = this._pendingRerollContext;
+    this.stateMachine.resolvePendingInput({ choice: normalized });
+    this._pendingRerollContext = null;
+
+    let finalRolls = [...ctx.rolls];
+    let finalHits = ctx.hits;
+
+    if (normalized === 'REROLL') {
+      finalRolls = this.rollDice(ctx.total_dice);
+      finalHits = finalRolls.filter((r) => Math.min(6, r + ctx.roll_bonus) >= ctx.accuracy).length;
+      this.eventBus.emit(EVENTS.COMBAT_DICE_ROLLED, {
+        attacker_id: ctx.attacker_id,
+        mode: 'ranged',
+        zone_id: ctx.target_zone_id,
+        weapon_ids: ctx.weapon_ids,
+        is_dual_wield: ctx.is_dual_wield,
+        total_dice: ctx.total_dice,
+        rolls: finalRolls,
+        roll_bonus: ctx.roll_bonus,
+        accuracy: ctx.accuracy,
+        hits: finalHits,
+        damage_per_hit: ctx.damage_per_hit,
+        rerolled: true,
+        reroll_source: ctx.source_card_id,
+      });
+    }
+
+    if (ctx.is_sniper_override) {
+      const survivor = this.state.getSurvivor(ctx.attacker_id);
+      const kills = [];
+      const absorbedHits = [];
+      let xpTotal = 0;
+
+      if (finalHits > 0) {
+        const zombiesInZone = this.state.getZombiesInZone(ctx.target_zone_id);
+        const chosenIds = Array.isArray(ctx.sniper_target_ids)
+          ? ctx.sniper_target_ids.slice(0, finalHits)
+          : zombiesInZone.slice(0, finalHits).map((z) => z.id);
+
+        for (const zId of chosenIds) {
+          const z = this.state.zombies.find(
+            (item) => item.id === zId && item.zone_id === ctx.target_zone_id
+          );
+          if (!z) {
+            throw new Error(
+              `CombatEngine.resolvePendingRerollChoice (Sniper): Target zombie "${String(zId)}" not in "${ctx.target_zone_id}".`
+            );
+          }
+          const stats = ZOMBIE_STATS[z.type];
+          if (ctx.damage_per_hit >= stats.min_damage) {
+            const killRec = this._killZombie(z.id, ctx.attacker_id, 'RANGED_SNIPER');
+            kills.push(killRec);
+            xpTotal += killRec.xp;
+          } else {
+            absorbedHits.push({
+              zombie_id: z.id,
+              zombie_type: z.type,
+              damage: ctx.damage_per_hit,
+              required: stats.min_damage,
+            });
+          }
+        }
+      }
+
+      const xpResult = this.awardCombatXp(ctx.attacker_id, xpTotal);
+      const result = {
+        status: xpResult.pending_skill_choice ? 'PENDING_INPUT' : 'RESOLVED',
+        mode: 'ranged',
+        sniper_override: true,
+        rerolled: normalized === 'REROLL',
+        reroll_source: ctx.source_card_id,
+        attacker_id: ctx.attacker_id,
+        target_zone_id: ctx.target_zone_id,
+        weapon_ids: ctx.weapon_ids,
+        is_dual_wield: ctx.is_dual_wield,
+        ap_cost: ctx.ap_cost,
+        ap_remaining: survivor.ap_remaining,
+        noise_added: ctx.noise_added,
+        total_dice: ctx.total_dice,
+        rolls: finalRolls,
+        hits: finalHits,
+        damage_per_hit: ctx.damage_per_hit,
+        kills,
+        absorbed_hits: absorbedHits,
+        wounded_survivors: [],
+        xp_awarded: xpTotal,
+        level_up: xpResult,
+      };
+      this.eventBus.emit(EVENTS.COMBAT_RESOLVED, result);
+      return result;
+    }
+
+    const priorityContext = {
+      source_kind: 'RANGED',
+      attacker_id: ctx.attacker_id,
+      target_zone_id: ctx.target_zone_id,
+      excluded_survivor_ids: [ctx.attacker_id],
+      weapon_ids: ctx.weapon_ids,
+      is_dual_wield: ctx.is_dual_wield,
+      ap_cost: ctx.ap_cost,
+      noise_added: ctx.noise_added,
+      total_dice: ctx.total_dice,
+      rolls: finalRolls,
+      initial_hits: finalHits,
+      remaining_hits: finalHits,
+      damage_per_hit: ctx.damage_per_hit,
+      use_goalie_mask: ctx.use_goalie_mask,
+      rerolled: normalized === 'REROLL',
+      reroll_source: ctx.source_card_id,
+      kills: [],
+      absorbed_hits: [],
+      wounded_survivors: [],
+      xp_accumulated: 0,
+    };
+
+    return this._continuePriorityResolution(priorityContext);
+  }
+
+  /**
    * M3: Export CombatEngine live continuation queues for mid-interrupt save/load.
    */
   serializeRuntime() {
     return structuredClone({
       pending_target_allocation: this._pendingTargetAllocation,
+      pending_reroll_context: this._pendingRerollContext,
       pending_level_up_queue: this._pendingLevelUpQueue,
       pending_car_zone_queue: this._pendingCarZoneQueue,
     });
@@ -1600,6 +1827,7 @@ export class CombatEngine {
     }
     const cloned = structuredClone(data);
     this._pendingTargetAllocation = cloned.pending_target_allocation ?? null;
+    this._pendingRerollContext = cloned.pending_reroll_context ?? null;
     this._pendingLevelUpQueue = Array.isArray(cloned.pending_level_up_queue)
       ? cloned.pending_level_up_queue
       : [];

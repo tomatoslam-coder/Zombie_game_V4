@@ -3837,3 +3837,55 @@ body.aaahh-screen-flash::after {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
 }
+
+/* Playtest Bug Fixes: Overflow Tray & Passive Re-roll Dice Display */
+.trade-overflow-pane {
+  border: 1.5px solid #f59e0b;
+  background: rgba(180, 83, 9, 0.14);
+  margin-bottom: 8px;
+}
+
+.trade-overflow-label {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.trade-slot.is-overflow-slot {
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.pending-reroll-dice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin: 10px 0 12px;
+}
+
+.pending-reroll-die {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  border: 2px solid #475569;
+  background: #141a26;
+  color: #cbd5e1;
+}
+
+.pending-reroll-die.is-hit {
+  border-color: #4ade80;
+  background: rgba(21, 128, 61, 0.32);
+  color: #dcfce7;
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.35);
+}
+
+.pending-reroll-die.is-miss {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+}

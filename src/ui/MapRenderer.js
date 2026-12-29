@@ -239,6 +239,8 @@ export class MapRenderer {
 
     // Presentation-only active path overrides while a sliding animation is stepping zone-by-zone
     this._slidingOverrides = new Map(); // key ("surv:id" or "car:id") -> { x, y }
+    /** @type {Set<string>} Zombie IDs hidden at destination until their slide ghost arrives (Bug #5) */
+    this._suppressedZombieIds = new Set();
 
     this._drag = {
       active: false,
@@ -707,6 +709,26 @@ export class MapRenderer {
   }
 
   /**
+   * Bug #5: Suppress a moving zombie's destination standee until its slide ghost arrives.
+   * @param {string} zombieId
+   */
+  suppressZombieVisual(zombieId) {
+    if (zombieId) this._suppressedZombieIds.add(String(zombieId));
+  }
+
+  /**
+   * Bug #5: Reveal a moving zombie's destination standee once its slide completes.
+   * @param {string} zombieId
+   */
+  unsuppressZombieVisual(zombieId) {
+    if (zombieId) this._suppressedZombieIds.delete(String(zombieId));
+  }
+
+  clearSuppressedZombies() {
+    this._suppressedZombieIds.clear();
+  }
+
+  /**
    * Render static tile artwork images purely from `snap.mission_meta.layout_tiles`.
    */
   _ensureTiles(snap) {
@@ -1003,6 +1025,7 @@ export class MapRenderer {
     const zombiesByZone = new Map();
     for (const z of snap.zombies || []) {
       if (!z.zone_id) continue;
+      if (this._suppressedZombieIds.has(String(z.id))) continue;
       if (!zombiesByZone.has(z.zone_id)) zombiesByZone.set(z.zone_id, []);
       zombiesByZone.get(z.zone_id).push(z);
     }
@@ -1091,7 +1114,7 @@ export class MapRenderer {
         );
       });
 
-      // 4C. Fix #2: Dynamic Density Scaling + Inner Survivor Cluster / Outer Zombie Ring
+      // 4C. Bug #2: Cleanly Split Survivor vs Zombie Anchor Halves when both occupy the same zone
       const zoneSurvivors = unseatedSurvivorsByZone.get(zone.zone_id) || [];
       const zoneZombies = zombiesByZone.get(zone.zone_id) || [];
       const groupedZombies = groupZombiesForRendering(zoneZombies);
@@ -1099,14 +1122,20 @@ export class MapRenderer {
       const densityScale = computeZoneDensityScale(totalStandees);
       const hasCar = zoneCars.length > 0;
 
-      // Survivors in clean inner cluster centered on world_center
       const sCount = zoneSurvivors.length;
+      const zCount = groupedZombies.length;
+      const mixedZone = sCount > 0 && zCount > 0;
+      const splitOffsetX = mixedZone ? Math.max(26, Math.min(bounds.width * 0.25, 56)) : 0;
+
+      // Survivors: centered normally, or shifted cleanly to left/upper-left when sharing zone with zombies
+      const survCenterX = cx - splitOffsetX;
+      const survCenterY = cy - (hasCar ? 24 : mixedZone ? 6 : 0);
       const cols = sCount <= 1 ? 1 : sCount <= 4 ? 2 : 3;
       const rows = Math.ceil(sCount / cols);
-      const usableW = Math.max(54, bounds.width * (groupedZombies.length > 0 ? 0.56 : 0.72));
-      const usableH = Math.max(48, bounds.height * (groupedZombies.length > 0 ? 0.52 : 0.68));
-      const stepX = cols > 1 ? Math.min(58 * densityScale, usableW / (cols - 0.1)) : 0;
-      const stepY = rows > 1 ? Math.min(52 * densityScale, usableH / (rows - 0.1)) : 0;
+      const usableW = Math.max(44, bounds.width * (mixedZone ? 0.36 : 0.72));
+      const usableH = Math.max(44, bounds.height * (mixedZone ? 0.56 : 0.68));
+      const stepX = cols > 1 ? Math.min(54 * densityScale, usableW / (cols - 0.1)) : 0;
+      const stepY = rows > 1 ? Math.min(48 * densityScale, usableH / (rows - 0.1)) : 0;
 
       zoneSurvivors.forEach((survivor, sIdx) => {
         activeSurvivorIds.add(survivor.id);
@@ -1114,13 +1143,13 @@ export class MapRenderer {
         const col = sIdx % cols;
         const row = Math.floor(sIdx / cols);
         const ox = (col - (cols - 1) / 2) * stepX;
-        const oy = (row - (rows - 1) / 2) * stepY - (hasCar ? 24 : 0);
+        const oy = (row - (rows - 1) / 2) * stepY;
         const sx = slideOverride
           ? slideOverride.x
-          : clamp(cx + ox, bounds.minX + 28, bounds.maxX - 28);
+          : clamp(survCenterX + ox, bounds.minX + 26, bounds.maxX - 26);
         const sy = slideOverride
           ? slideOverride.y
-          : clamp(cy + oy, bounds.minY + 32, bounds.maxY - 22);
+          : clamp(survCenterY + oy, bounds.minY + 32, bounds.maxY - 22);
 
         this._reconcileSurvivorStandee(
           survivor,
@@ -1132,31 +1161,40 @@ export class MapRenderer {
         );
       });
 
-      // Zombies pushed cleanly to an outer ring around survivors (or centered ring if no survivors)
-      const zCount = groupedZombies.length;
+      // Zombies: centered ring when alone, or shifted cleanly to right/lower-right when sharing zone with survivors
       if (zCount > 0) {
-        const ringRx = sCount > 0
-          ? Math.max(44, Math.min(bounds.width * 0.36, 92))
-          : Math.max(24, Math.min(bounds.width * 0.24, 62));
-        const ringRy = sCount > 0
-          ? Math.max(38, Math.min(bounds.height * 0.34, 82))
-          : Math.max(22, Math.min(bounds.height * 0.22, 56));
+        const zCenterX = cx + splitOffsetX;
+        const zCenterY = cy + (hasCar ? 28 : mixedZone ? 14 : 0);
+        const zCols = zCount <= 1 ? 1 : zCount <= 4 ? 2 : 3;
+        const zRows = Math.ceil(zCount / zCols);
+        const zUsableW = Math.max(42, bounds.width * (mixedZone ? 0.36 : 0.62));
+        const zUsableH = Math.max(40, bounds.height * (mixedZone ? 0.54 : 0.58));
+        const zStepX = zCols > 1 ? Math.min(48 * densityScale, zUsableW / (zCols - 0.1)) : 0;
+        const zStepY = zRows > 1 ? Math.min(44 * densityScale, zUsableH / (zRows - 0.1)) : 0;
 
         groupedZombies.forEach((entry, gIdx) => {
           const domKey = `${zone.zone_id}::${entry.standeeId}`;
           activeZombieKeys.add(domKey);
           if (entry.kind === 'big') currentBigZombieKeys.add(domKey);
 
-          let zx = cx;
-          let zy = cy;
-          if (zCount === 1 && sCount === 0 && !hasCar) {
-            zx = cx;
-            zy = cy;
-          } else {
-            const angle = (gIdx / Math.max(1, zCount)) * Math.PI * 2 - Math.PI / 4;
-            zx = clamp(cx + Math.cos(angle) * ringRx, bounds.minX + 22, bounds.maxX - 22);
-            zy = clamp(cy + Math.sin(angle) * ringRy + (hasCar ? 28 : 0), bounds.minY + 24, bounds.maxY - 18);
+          let zx = zCenterX;
+          let zy = zCenterY;
+          if (zCount > 1) {
+            if (mixedZone) {
+              const col = gIdx % zCols;
+              const row = Math.floor(gIdx / zCols);
+              zx = zCenterX + (col - (zCols - 1) / 2) * zStepX;
+              zy = zCenterY + (row - (zRows - 1) / 2) * zStepY;
+            } else {
+              const ringRx = Math.max(24, Math.min(bounds.width * 0.24, 62));
+              const ringRy = Math.max(22, Math.min(bounds.height * 0.22, 56));
+              const angle = (gIdx / Math.max(1, zCount)) * Math.PI * 2 - Math.PI / 4;
+              zx = zCenterX + Math.cos(angle) * ringRx;
+              zy = zCenterY + Math.sin(angle) * ringRy;
+            }
           }
+          zx = clamp(zx, bounds.minX + 22, bounds.maxX - 22);
+          zy = clamp(zy, bounds.minY + 24, bounds.maxY - 18);
 
           const isNewBigMerge =
             entry.kind === 'big' && !this._prevBigZombieKeys.has(domKey) && !layoutChanged;
