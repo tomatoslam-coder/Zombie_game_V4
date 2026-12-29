@@ -437,50 +437,9 @@ export function renderSidebar({
   telemetryCard.append(telHeader, metaRow, poolsRow);
   scrollBodyEl.appendChild(telemetryCard);
 
-  // =========================================================================
-  // 2. MISSION OBJECTIVES CHECKLIST (XSS-Safe DOM)
-  // =========================================================================
-  const objCard = el('section', 'sidebar-card objectives-card');
-  objCard.dataset.sidebarSection = 'objectives';
-  const objectives = snap.mission?.objectives || [];
-  const completedCount = objectives.filter((o) => o.completed).length;
-
-  const objHeader = el('div', 'sidebar-section-title');
-  objHeader.append(
-    el('span', '', '任務目標 / Objectives'),
-    el('span', 'section-count', `${completedCount}/${objectives.length}`)
-  );
-  objCard.appendChild(objHeader);
-
-  const objList = el('ul', 'objectives-list');
-  if (objectives.length > 0) {
-    for (const obj of objectives) {
-      const li = el('li', `objective-row${obj.completed ? ' is-done' : ''}`);
-      const colorTag = obj.unlocks_door_color
-        ? ` · 開鎖 ${String(obj.unlocks_door_color).toUpperCase()}`
-        : obj.type && obj.type !== 'STANDARD'
-          ? ` · ${String(obj.type).toUpperCase()}`
-          : '';
-      li.append(
-        el('span', 'obj-check', obj.completed ? '✓' : '○'),
-        el('span', 'obj-text', `${obj.id}${colorTag}`),
-        el('span', 'obj-xp', `+${obj.xp_reward ?? 5} XP`)
-      );
-      objList.appendChild(li);
-    }
-  } else {
-    const li = el('li', 'objective-row is-info');
-    const exitNote = snap.mission_meta?.exit_zone_id
-      ? `抵達撤離點 / Reach Exit (${snap.mission_meta.exit_zone_id})`
-      : '達成任務撤離或物資條件 / Complete Mission Conditions';
-    li.append(el('span', 'obj-check', '★'), el('span', 'obj-text', exitNote));
-    objList.appendChild(li);
-  }
-  objCard.appendChild(objList);
-  scrollBodyEl.appendChild(objCard);
 
   // =========================================================================
-  // 3. SELECTED / ACTIVE SURVIVOR CARD (XSS-Safe DOM)
+  // 2. SELECTED / ACTIVE SURVIVOR CARD (XSS-Safe DOM)
   // =========================================================================
   if (selectedSurvivor) {
     const survCard = el(
@@ -862,9 +821,50 @@ export function renderSidebar({
       scrollBodyEl.appendChild(squadCard);
     }
   }
+  // =========================================================================
+  // 6. MISSION OBJECTIVES CHECKLIST (XSS-Safe DOM)
+  // =========================================================================
+  const objCard = el('section', 'sidebar-card objectives-card');
+  objCard.dataset.sidebarSection = 'objectives';
+  const objectives = snap.mission?.objectives || [];
+  const completedCount = objectives.filter((o) => o.completed).length;
+
+  const objHeader = el('div', 'sidebar-section-title');
+  objHeader.append(
+    el('span', '', '任務目標 / Objectives'),
+    el('span', 'section-count', `${completedCount}/${objectives.length}`)
+  );
+  objCard.appendChild(objHeader);
+
+  const objList = el('ul', 'objectives-list');
+  if (objectives.length > 0) {
+    for (const obj of objectives) {
+      const li = el('li', `objective-row${obj.completed ? ' is-done' : ''}`);
+      const colorTag = obj.unlocks_door_color
+        ? ` · 開鎖 ${String(obj.unlocks_door_color).toUpperCase()}`
+        : obj.type && obj.type !== 'STANDARD'
+          ? ` · ${String(obj.type).toUpperCase()}`
+          : '';
+      li.append(
+        el('span', 'obj-check', obj.completed ? '✓' : '○'),
+        el('span', 'obj-text', `${obj.id}${colorTag}`),
+        el('span', 'obj-xp', `+${obj.xp_reward ?? 5} XP`)
+      );
+      objList.appendChild(li);
+    }
+  } else {
+    const li = el('li', 'objective-row is-info');
+    const exitNote = snap.mission_meta?.exit_zone_id
+      ? `抵達撤離點 / Reach Exit (${snap.mission_meta.exit_zone_id})`
+      : '達成任務撤離或物資條件 / Complete Mission Conditions';
+    li.append(el('span', 'obj-check', '★'), el('span', 'obj-text', exitNote));
+    objList.appendChild(li);
+  }
+  objCard.appendChild(objList);
+  scrollBodyEl.appendChild(objCard);
 
   // =========================================================================
-  // 6. PINNED BOTTOM ACTION BUTTON
+  // 7. PINNED BOTTOM ACTION BUTTON
   // =========================================================================
   pinnedFooterEl.innerHTML = '';
   const btn = el('button', 'btn-pinned-primary');
