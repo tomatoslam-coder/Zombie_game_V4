@@ -3889,3 +3889,27 @@ body.aaahh-screen-flash::after {
   background: rgba(127, 29, 29, 0.28);
   color: #fecaca;
 }
+/* 萬用修復：確保所有彈窗（包括合成狙擊槍／燃燒瓶）喺手機橫屏必有捲軸且唔會切走確認掣 */
+[role="dialog"],
+.modal-backdrop > div,
+.modal-overlay > div,
+#modal-root > div > div,
+.modal-panel,
+.modal-dialog,
+.modal-card,
+.modal-box,
+.craft-modal {
+  max-height: 88vh !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  touch-action: pan-y !important;
+}
+
+/* 手機橫屏（高度 <= 520px）自動縮細合成卡圖高度，令確認掣直接露晒出嚟 */
+@media (max-height: 520px) {
+  .craft-modal img,
+  [role="dialog"] img {
+    max-height: 110px !important;
+    width: auto !important;
+  }
+}
